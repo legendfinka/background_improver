@@ -1,3 +1,5 @@
+import argparse
+from pathlib import Path
 import cv2
 import numpy as np
 
@@ -6,7 +8,7 @@ EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def read_image(path):
-    data = np.fromfile()
+    data = np.fromfile(str(path), dtype=np.uint8)
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
@@ -65,3 +67,61 @@ def clean(photo, args):
         img = crop_to_ratio(img, *args.size, args.crop)
     return img
 
+
+def parse_size(text):
+    try:
+        width, height = (int(n) for n in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("use a size like 1920x1080")
+    if width <= 0 or height <= 0:
+        raise argparse.ArgumentTypeError("use a size like 1920x1080")
+    return width, height
+
+
+def main():
+    p = argparse.ArgumentParser(description="Clean up photos of pen drawings")
+   
+    p.add_argument("input", type=Path, help="a photo or a folder of photos")
+    p.add_argument("--out", type=Path, default=Path("outputs"), help="output folder")
+    p.add_argument("--ink", choices=["blue", "black"], default="blue", help="pen color")
+    p.add_argument("--black", type=float, default=0.45, help="darker than this = ink")
+    p.add_argument("--white", type=float, default=0.72, help="lighten than this = paper")
+    p.add_argument("--specks", type=int, default=60, help="remove spots smaller than this")
+    p.add_argument("--trim", type=float, default=4, help="percent to cut off each edge")
+    p.add_argument("--size", type=parse_size, help="final size, for example 1920x1080")
+    p.add_argument("--crop", type=float, default=50, help="for tall drawings: 0 keeps the top, 100 keeps the bottom")
+    
+    args = p.parse_args()
+
+    if not args.black < args.white:
+        p.error("--black must be smaller than --white")
+    if not 0 <= args.trim < 50:
+        p.error("--trim must be between 0 and 50")
+    if not 0 <= args.crop <= 100:
+        p.error("--trim must be between 0 and 100")
+    if not args.input.exists():
+        p.error(f"not found: {args.input}")
+
+    
+    if args.input.is_dir():
+        files = sorted(f for f in args.input.iterdir() if f.suffix.lower() in EXTENSIONS)
+    else:
+        files = [args.input]
+    if not files:
+        p.error(f"no jpg, png or webp photos in {args.input}")
+
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        photo = read_image(file)
+        if photo is None:
+            print(f"skipped {file.name}: can't read it")
+            continue
+        target = args.out / f"bg {file.stem}.webp"
+        write_image(target, clean(photo, args))
+        print(f"{file.name} -> {target}")
+
+
+
+if __name__ == "__main__":
+    main()
